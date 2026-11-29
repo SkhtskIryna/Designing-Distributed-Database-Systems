@@ -1,161 +1,125 @@
-from kafka import KafkaConsumer  # Імпортуємо KafkaConsumer
-import json  # Імпортуємо JSON для десеріалізації
-from datetime import datetime  # Імпортуємо datetime для часових міток
-import time  # Імпортуємо time для унікальної групи
+import json
+import time
+from collections import defaultdict
+from kafka import KafkaConsumer
+
+
+def safe_json_deserializer(raw_bytes):
+  """Безпечне декодування JSON: ігнорує порожні повідомлення та звичайний текст"""
+  if not raw_bytes:
+    return None
+  try:
+    return json.loads(raw_bytes.decode('utf-8'))
+  except Exception:
+    return {'_raw_text': raw_bytes.decode('utf-8', errors='ignore')}
 
 
 def create_consumer():
-    """Створюємо Kafka consumer з налаштуваннями"""
-    print("🔌 Підключаємся до Kafka як Consumer...")
+  """Створюємо Kafka consumer для аналітики Smart Grid Львова"""
+  print('🔌 Підключаємося до Kafka як Analytics Consumer...')
 
-    try:
-        consumer = KafkaConsumer(
-            'power-station-data-sakhatska',  # Topic який читаємо
-            bootstrap_servers=['localhost:9092'],  # Адреса Kafka брокера
-            auto_offset_reset='latest',  # Починаємо з останніх повідомлень
-            group_id=f'energy-monitor-{int(time.time())}',  # Група consumers
-            # Перетворюємо JSON назад в Python об'єкти
-            value_deserializer=lambda m: json.loads(m.decode('utf-8')),  # UTF-8 декодування
-            # Налаштування для надійності
-            enable_auto_commit=True,  # Автоматичний коміт збережених офсетів
-            auto_commit_interval_ms=5000,  # Комітимо кожні 5 секунд
-            session_timeout_ms=30000,  # 30 секунд
-            heartbeat_interval_ms=10000,  # 10 секунд
-            max_poll_records=500,  # Максимум 500 повідомлень за раз
-            # Налаштування для продуктивності
-            fetch_min_bytes=1024,  # Мінімум 1KB для отримання
-            fetch_max_wait_ms=1000  # Чекаємо до 1 секунди для збору даних
-        )
+  try:
+    consumer = KafkaConsumer(
+        'smart-grid-main',
+        bootstrap_servers=['localhost:9092'],
+        auto_offset_reset='earliest',  # Читаємо всі накопичені дані
+        group_id=f'smart-grid-analytics-{int(time.time())}',
+        value_deserializer=safe_json_deserializer,
+        enable_auto_commit=True,
+        auto_commit_interval_ms=5000,
+        fetch_min_bytes=1024,
+        fetch_max_wait_ms=1000,
+        max_poll_records=1000,
+    )
 
-        print("✅ Consumer для Kafka готовий до роботи!")
-        return consumer  # Повертаємо створений consumer
+    print('✅ Consumer для Smart Grid (Analytics) готовий до роботи!\n')
+    return consumer
 
-    except Exception as e:
-        print(f"❌ Помилка підключення: {e}")
-        return None
-
-
-def analyze_power_data(data):
-    """Аналізуємо енергетичні дані та повертаємо статуси"""
-    try:
-        station = data.get('station_name', 'Невідома станція')
-        station_type = data.get('station_type', 'unknown')
-        power = data.get('power_output_mw', 0)
-        voltage = data.get('voltage_kv', 0)
-        frequency = data.get('frequency_hz', 0)
-        efficiency = data.get('efficiency_percent', 0)
-        kafka_version = data.get('kafka_version', 'unknown')
-
-        if power == 0:
-            power_status = "🔴 ВІДКЛЮЧЕНА"
-        elif power < 100:
-            power_status = "🟡 НИЗЬКА ПОТУЖНІСТЬ"
-        elif power > 1000:
-            power_status = "🟢 ВИСОКА ПОТУЖНІСТЬ"
-        else:
-            power_status = "🟢 НОРМАЛЬНА ПОТУЖНІСТЬ"
-
-        if 219 <= voltage <= 221:
-            voltage_status = "🟢 НОРМА"
-        else:
-            voltage_status = "🟠 ВІДХИЛЕННЯ"
-
-        if 49.9 <= frequency <= 50.1:
-            frequency_status = "🟢 НОРМА"
-        else:
-            frequency_status = "🔴 КРИТИЧНО"
-
-        if efficiency >= 85:
-            efficiency_status = "🟢 ВІДМІННО"
-        elif efficiency >= 80:
-            efficiency_status = "🟡 ДОБРЕ"
-        else:
-            efficiency_status = "🟠 ПОГАНО"
-
-        return {
-            'power_status': power_status,
-            'voltage_status': voltage_status,
-            'frequency_status': frequency_status,
-            'efficiency_status': efficiency_status,
-            'kafka_version': kafka_version
-        }
-
-    except Exception as e:
-        print(f"❌ Помилка аналізу: {e}")
-        return None
-
-
-def process_power_data(data):
-    """Обробляємо отримані дані"""
-    try:
-        station = data.get('station_name', 'Невідома станція')
-        station_type = data.get('station_type', 'unknown')
-        power = data.get('power_output_mw', 0)
-        voltage = data.get('voltage_kv', 0)
-        frequency = data.get('frequency_hz', 0)
-        efficiency = data.get('efficiency_percent', 0)
-        timestamp = data.get('timestamp', 'unknown')
-        analysis = analyze_power_data(data)
-
-        print(f"\n📋 === МОНІТОРИНГ ЕНЕРГОСИСТЕМИ ===")
-        print(f"🏭 Станція: {station} ({station_type.upper()})")
-        print(f"🕐 Час: {timestamp}")
-        print(f"⚡ Потужність: {power} МВт - {analysis['power_status']}")
-        print(f"🔌 Напруга: {voltage} кВ - {analysis['voltage_status']}")
-        print(f"📊 Частота: {frequency} Гц - {analysis['frequency_status']}")
-        print(f"⚙️ ККД: {efficiency}% - {analysis['efficiency_status']}")
-        if analysis['kafka_version'] != 'unknown':
-            print(f"🚀 Kafka версія: {analysis['kafka_version']}")
-
-        warnings = []
-        if power < 50:
-            warnings.append("⚠️ Критично низька потужність - перевірити систему")
-        if voltage < 218 or voltage > 222:
-            warnings.append("⚠️ Напруга поза допустимими межами")
-        if frequency < 49.8 or frequency > 50.2:
-            warnings.append("🚨 КРИТИЧНО: Частота поза межами - негайні дії!")
-        if efficiency < 75:
-            warnings.append("⚠️ Низький ККД - потрібне технічне обслуговування")
-
-        if warnings:
-            print("\n🚨 ПОПЕРЕДЖЕННЯ:")
-            for warning in warnings:
-                print(f"   {warning}")
-
-        if station_type == "solar" and power < 50:
-            print("💡 Можливо хмарна погода - це нормально для сонячних станцій")
-        elif station_type == "wind" and power < 50:
-            print("💡 Можливо низька швидкість вітру - це нормально для вітряків")
-
-        print("-" * 55)
-
-    except Exception as e:
-        print(f"❌ Помилка обробки: {e}")
-        print(f"📝 Сирі дані: {data}")
+  except Exception as e:
+    print(f'❌ Помилка підключення: {e}')
+    return None
 
 
 def main():
-    """Основна функція"""
-    consumer = create_consumer()
-    if not consumer:
-        return
+  consumer = create_consumer()
+  if not consumer:
+    return
 
-    print("👀 Очікуємо дані від електростанцій...")
-    print("🛑 Натисніть Ctrl+C для зупинки\n")
-    message_count = 0
+  print('📊 Очікуємо IoT-потік показників лічильників Львова...')
+  print('🛑 Натисніть Ctrl+C для формування фінального звіту\n')
 
-    try:
-        for message in consumer:
-            message_count += 1
-            print(f"📨 Повідомлення #{message_count}")
-            print(f"📍 Topic: {message.topic}, Partition: {message.partition}, Offset: {message.offset}")
-            process_power_data(message.value)
-    except KeyboardInterrupt:
-        print(f"\n🛑 Consumer зупинено. Оброблено {message_count} повідомлень")
-    finally:
-        consumer.close()
-        print("🔌 З'єднання закрито")
+  total_messages = 0
+  tariff_consumption = defaultdict(float)
+  tariff_counts = defaultdict(int)
+  power_factors = []
+  voltages = []
+
+  try:
+    for message in consumer:
+      data = message.value
+
+      # Ігноруємо порожні повідомлення
+      if not data:
+        continue
+
+      # Якщо це тестовий текст із консолі продюсера — просто показуємо його й не ламаємо скрипт
+      if '_raw_text' in data:
+        print(f"⚠️ [ТЕКСТОВЕ ПОВІДОМЛЕННЯ]: {data['_raw_text']}")
+        continue
+
+      total_messages += 1
+
+      # Читаємо метрики Варіанту 4
+      meter_id = data.get('device_id', 'METER_UNKNOWN')
+      power = float(data.get('power_output', 0.0))
+      voltage = float(data.get('voltage', 220.0))
+      pf = float(data.get('power_factor', 0.9))
+      frequency = float(data.get('frequency', 50.0))
+      tariff = str(data.get('tariff_zone', 'day'))
+
+      # Агрегація показників для Підваріанту B
+      tariff_consumption[tariff] += power
+      tariff_counts[tariff] += 1
+      power_factors.append(pf)
+      voltages.append(voltage)
+
+      # Формування аналітичного зрізу (Batch Ingestion)
+      if total_messages % 10 == 0:
+        print(
+            f'📦 [MICRO-BATCH] Оброблено коректних записів: {total_messages} |'
+            f' Останній: {meter_id}'
+        )
+        print(
+            f'   ⚡ Потужність: {power} кВт | Напруга: {voltage} В | Cos φ: {pf}'
+            f' | Частота: {frequency} Гц'
+        )
+        print('   📈 Споживання за тарифами:')
+        for t_zone, total_p in tariff_consumption.items():
+          count = tariff_counts[t_zone]
+          avg_p = total_p / count if count else 0
+          print(
+              f'      🔹 {t_zone.upper()}: сумарно {total_p:.2f} кВт·год |'
+              f' сер.: {avg_p:.2f} кВт (записів: {count})'
+          )
+        avg_pf = sum(power_factors) / len(power_factors)
+        print(f'   ⚙️ Середній коефіцієнт потужності (cos φ): {avg_pf:.3f}')
+        print('-' * 65)
+
+  except KeyboardInterrupt:
+    print(f'\n🛑 Обробку зупинено.')
+    print(f'📊 ПІДСУМКОВА АНАЛІТИКА ДЛЯ DATA WAREHOUSE:')
+    print(f' • Всього оброблено телеметрії: {total_messages} записів')
+    for t_zone, total_p in tariff_consumption.items():
+      print(f' • {t_zone.upper()}: {total_p:.2f} кВт·год')
+    if power_factors:
+      print(
+          f' • Середній cos φ мережі:'
+          f' {sum(power_factors)/len(power_factors):.3f}'
+      )
+  finally:
+    consumer.close()
+    print("🔌 З'єднання з Kafka закрите.")
 
 
-if __name__ == "__main__":
-    main()
+if __name__ == '__main__':
+  main()

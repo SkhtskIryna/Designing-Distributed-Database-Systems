@@ -1,128 +1,136 @@
-from kafka import KafkaProducer # Імпортуємо KafkaProducer
-import json # Імпортуємо JSON для серіалізації
-import time # Імпортуємо time для затримок
-import random # Імпортуємо random для генерації випадкових даних
-from datetime import datetime # Імпортуємо datetime для часових міток
+import json
+import random
+import time
+from datetime import datetime
+from kafka import KafkaProducer
 
- 
+
 def create_producer():
-    """Створюємо Kafka producer з налаштуваннями"""
-    print("🔌 Підключаємся до Kafka...")
+  """Створюємо Kafka producer під Варіант 4, Підваріант B (Analytics focus)"""
+  print("🔌 Підключаємося до Kafka як Smart Grid Producer...")
 
-    try:
-        producer = KafkaProducer(
-            bootstrap_servers=['localhost:9092'], # Адреса Kafka брокера
-            # Перетворюємо Python об'єкти в JSON
-            value_serializer=lambda v: json.dumps(v, ensure_ascii=False).encode('utf-8'), # UTF-8 кодування
-            # Налаштування для надійності
-            acks='all',  # Чекаємо підтвердження від всіх реплік
-            retries=3,   # Повторюємо спробу 3 рази при невдачі
-            request_timeout_ms=30000, # Час очікування відповіді від брокера
-            retry_backoff_ms=500, # Час очікування між спробами
-            # Налаштування для продуктивності
-            batch_size=16384, # 16KB пакетів
-            linger_ms=100, # Чекаємо 100мс перед відправкою, щоб зібрати більше повідомлень
-            compression_type='gzip',  # Стиснення для зменшення розміру повідомлень
-            max_in_flight_requests_per_connection=5  # Підтримка порядку при повторних спробах
+  try:
+    producer = KafkaProducer(
+        bootstrap_servers=["localhost:9092"],
+        # Серіалізація об'єктів у JSON UTF-8
+        value_serializer=lambda v: json.dumps(v, ensure_ascii=False).encode(
+            "utf-8"
+        ),
+        # Налаштування надійності
+        acks=1,  # Для високої пропускної здатності аналітики достатньо 1
+        retries=3,
+        request_timeout_ms=30000,
+        retry_backoff_ms=500,
+        # Специфіка Підваріанту B (максимальний Throughput та буферизація для DWH)
+        batch_size=1048576,  # 1MB розмір батчу для агрегації
+        linger_ms=100,  # Чекаємо 100мс для накопичення великих пакетів
+        compression_type="zstd",  # Zstandard — найкращий коефіцієнт стискання для аналітики
+        max_in_flight_requests_per_connection=5,
+    )
+
+    print("✅ Підключення до Kafka успішне (Analytics Producer готовий)!")
+    return producer
+
+  except Exception as e:
+    print(f"❌ Помилка підключення: {e}")
+    print("Перевірте, чи запущено Kafka на localhost:9092")
+    return None
+
+
+def generate_smart_meter_data():
+  """Генеруємо телеметрію смарт-лічильника м. Львів (Варіант 4)"""
+  meter_num = random.randint(1, 5000)
+  tariff_zones = ["day", "night", "peak"]
+  statuses = ["active", "inactive", "error"]
+
+  data = {
+      # Базові поля
+      "device_id": f"METER_LV_{meter_num:04d}",
+      "timestamp": datetime.now().isoformat(),
+      "power_output": round(
+          random.uniform(0.5, 15.0), 2
+      ),  # споживання у кВт (0.5-15.0)
+      "efficiency": round(
+          random.uniform(95.0, 100.0), 2
+      ),  # точність вимірювання % (95-100)
+      "temperature": round(
+          random.uniform(-5.0, 35.0), 1
+      ),  # температура довкілля °C
+      "voltage": round(random.uniform(210.0, 240.0), 1),  # напруга В (210-240)
+      "current": round(random.uniform(2.0, 65.0), 2),  # сила струму А (2-65)
+      "status": random.choices(statuses, weights=[0.96, 0.03, 0.01])[0],
+      "location": {
+          "lat": round(random.uniform(49.80, 49.90), 4),  # координати Львова
+          "lon": round(random.uniform(24.00, 24.10), 4),
+      },
+      "maintenance_hours": random.randint(6000, 12000),  # годин до ТО
+      # Специфічні поля Варіанту 4:
+      "power_factor": round(
+          random.uniform(0.70, 1.00), 2
+      ),  # коефіцієнт потужності cos φ
+      "frequency": round(
+          random.uniform(49.80, 50.20), 2
+      ),  # частота мережі Гц
+      "tariff_zone": random.choice(tariff_zones),  # тарифна зона
+      "reserved": "smart_grid_lviv_telemetry_pad_bytes_256",
+  }
+
+  return data
+
+
+def main():
+  """Основна функція відправки потоку телеметрії"""
+  producer = create_producer()
+  if not producer:
+    return
+
+  print("🚀 Починаємо надсилання потоку Smart Grid Львова в Kafka...")
+  print("📊 Натисніть Ctrl+C для зупинки\n")
+
+  message_count = 0
+  topic_name = "smart-grid-main"
+
+  try:
+    while True:
+      meter_data = generate_smart_meter_data()
+
+      try:
+        # Key-based партиціонування за tariff_zone (для аналітичної DWH-сегментації)
+        partition_key = meter_data["tariff_zone"].encode("utf-8")
+
+        future = producer.send(
+            topic_name, key=partition_key, value=meter_data
         )
 
-        print("✅ Підключення до Kafka успішне!")
-        return producer
+        record_metadata = future.get(timeout=10)
+        message_count += 1
 
-    except Exception as e:
-        print(f"❌ Помилка підключення: {e}")
-        print("Перевірте чи запущено Kafka на localhost:9092")
-        return None # Якщо не вдалося підключитися, повертаємо None
+        print(
+            f"📤 [{message_count}] {meter_data['device_id']} | Зона:"
+            f" {meter_data['tariff_zone'].upper()} | Споживання:"
+            f" {meter_data['power_output']} кВт"
+        )
+        print(
+            f"   Partition: {record_metadata.partition}, Offset:"
+            f" {record_metadata.offset}, Cos φ: {meter_data['power_factor']},"
+            f" Частота: {meter_data['frequency']} Гц"
+        )
 
- 
-def generate_power_data():
-    """Генеруємо дані електростанції"""
-    stations = [
-        {"name": "Київська ТЕС", "type": "thermal", "max_power": 1200},
-        {"name": "Дніпровська ГЕС", "type": "hydro", "max_power": 800},
-        {"name": "Сонячна ферма", "type": "solar", "max_power": 150},
-        {"name": "Вітряна ферма", "type": "wind", "max_power": 200}
-    ] # Список станцій
+      except Exception as e:
+        print(f"❌ Помилка відправки: {e}")
 
-    station = random.choice(stations) # Вибираємо випадкову станцію
+      time.sleep(0.5)  # Затримка пів секунди для наочного виводу в терміналі
 
-    # Генеруємо реалістичні дані залежно від типу
-    if station["type"] == "solar":
-        # Сонячні панелі залежать від часу доби
-        hour = datetime.now().hour # Поточна година
-        if 6 <= hour <= 18:
-            power_factor = random.uniform(0.7, 0.95) # Вдень
-        else:
-            power_factor = random.uniform(0.0, 0.1) # Вночі
-    elif station["type"] == "wind":
-        # Вітряки залежать від швидкості вітру
-        wind_speed = random.uniform(0, 15)  # м/с
-        if wind_speed < 3:
-            power_factor = 0 # Слабкий вітер
-        elif wind_speed > 12:
-            power_factor = random.uniform(0.8, 1.0) # Сильний вітер
-        else:
-            power_factor = (wind_speed / 12) ** 2 # Квадратична залежність
-    else:
-        # ТЕС та ГЕС - більш стабільні
-        power_factor = random.uniform(0.75, 0.95)  # Висока потужність
+  except KeyboardInterrupt:
+    print(
+        f"\n🛑 Генерацію зупинено. Всього надіслано {message_count} повідомлень"
+    )
 
-    current_power = station["max_power"] * power_factor # Потужність в МВт
+  finally:
+    producer.flush()
+    producer.close()
+    print("🔌 З'єднання з Kafka закрито.")
 
-    data = {
-        "station_name": station["name"],
-        "station_type": station["type"],
-        "timestamp": datetime.now().isoformat(),
-        "power_output_mw": round(current_power, 2),
-        "voltage_kv": round(random.uniform(218, 222), 1),
-        "frequency_hz": round(random.uniform(49.9, 50.1), 2),
-        "efficiency_percent": round(random.uniform(82, 88), 1),
-        "kafka_version": "3.7.1"
-    }
 
-    return data
-
- 
-def main():
-    """Основна функція"""
-    producer = create_producer() # Підключаємося до Kafka
-    if not producer:
-        return # Якщо не вдалося підключитися, виходимо
-
-    print("🚀 Починаємо відправку даних через Kafka...")
-    print("📊 Натисніть Ctrl+C для зупинки\n")
-
-    message_count = 0 # Лічильник повідомлень
-
-    try:
-        while True:
-            # Генеруємо дані
-            power_data = generate_power_data()
-
-            # Відправляємо в Kafka
-            try:
-                future = producer.send('power-station-data-sakhatska', power_data) # Відправляємо повідомлення
-                # Блокуємося, щоб отримати підтвердження від брокера
-                record_metadata = future.get(timeout=10) # Чекаємо максимум 10 секунд
-                message_count += 1 # Збільшуємо лічильник
-
-                print(f"📤 [{message_count}] {power_data['station_name']} - {power_data['power_output_mw']} МВт")
-                print(f"   Partition: {record_metadata.partition}, Offset: {record_metadata.offset}")
-
-            except Exception as e:
-                print(f"❌ Помилка: {e}")
-
-            time.sleep(3) # Затримка між повідомленнями 3 секунди
-
-    except KeyboardInterrupt:
-        print(f"\n🛑 Зупинено. Всього відправлено {message_count} повідомлень")
-
-    finally:
-        # Важливо! Закриваємо producer коректно
-        producer.flush() # Відправляємо всі буферовані повідомлення
-        producer.close() # Закриваємо з'єднання
-        print("🔌 З'єднання з Kafka 3.7.1 закрито")
-
- 
 if __name__ == "__main__":
-	main() # Запускаємо основну функцію
+  main()

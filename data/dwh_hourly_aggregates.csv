@@ -1,0 +1,4 @@
+tariff_zone,hour_of_day,readings_count,total_energy_kwh,avg_power_kw,peak_power_kw,avg_power_factor,avg_voltage_v
+day,8,171,325.548,7.615,14.95,0.848,225.11
+night,8,168,350.21,8.338,14.7,0.851,224.75
+peak,8,161,297.838,7.4,14.97,0.847,225.03

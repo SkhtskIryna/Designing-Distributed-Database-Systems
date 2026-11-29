@@ -1,0 +1,38 @@
+{
+  "processed_records": 500,
+  "peak_load_pattern": {
+    "tariff_zone": "night",
+    "hour_of_day": 8,
+    "readings_count": 168,
+    "total_energy_kwh": 350.21,
+    "avg_power_kw": 8.338,
+    "peak_power_kw": 14.7,
+    "avg_power_factor": 0.851,
+    "avg_voltage_v": 224.75
+  },
+  "tariff_zones_profile": {
+    "night": {
+      "records": 168,
+      "avg_power_kw": 8.338,
+      "avg_power_factor": 0.851
+    },
+    "peak": {
+      "records": 161,
+      "avg_power_kw": 7.4,
+      "avg_power_factor": 0.847
+    },
+    "day": {
+      "records": 171,
+      "avg_power_kw": 7.615,
+      "avg_power_factor": 0.848
+    }
+  },
+  "storage_cost_estimation_lviv_5000_meters": {
+    "daily_messages": 480000,
+    "raw_storage_mb_per_day": 117.19,
+    "zstd_storage_mb_per_day": 43.36,
+    "annual_zstd_gb_single_replica": 15.46,
+    "recommended_kafka_retention_days": 7,
+    "cold_archive_format": "Apache Parquet (Snappy/ZSTD) in S3/MinIO"
+  }
+}
